@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="hi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>VoiceSaathi — Sirf Boliye, Kaam Ho Jayega</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="phone" id="app">
+    <header>
+      <p class="eyebrow" data-i18n="eyebrow">NovaStark Hacks 2026 · Open Innovation</p>
+      <h1>VoiceSaathi</h1>
+      <p class="tagline" data-i18n="tagline">Phone chalana nahi padega. Sirf bolna padega.</p>
+    </header>
+
+    <!-- HOME / MIC -->
+    <section class="card hero" id="homeCard">
+      <button id="micButton" class="mic" aria-label="Bolna start karo">🎙️</button>
+      <h2 id="statusTitle" data-i18n="speak">Boliye</h2>
+      <p id="statusText" data-i18n="example">Example: “Mummy ko bolo, kal bazaar jaunga.”</p>
+      <p class="safety" data-i18n="safety">Har kaam se pehle VoiceSaathi poochega. PIN ya OTP kabhi nahi mangega.</p>
+      <div class="demo-grid" aria-label="Demo commands">
+        <button class="chip" data-demo="Mummy ko bolo kal bazaar jaunga">💬 <span data-i18n="demoMsg">Message bhejo</span></button>
+        <button class="chip" data-demo="Blinkit se doodh bread mangwa do">🛒 <span data-i18n="demoGrocery">Samaan + daam compare</span></button>
+        <button class="chip" data-demo="YouTube par Dilbar lagao">▶️ <span data-i18n="demoYt">YouTube gaana</span></button>
+        <button class="chip" data-demo="Aaj ka update batao">📰 <span data-i18n="demoUpdate">Aaj ka update</span></button>
+        <button class="chip" data-demo="Mausam kaisa rahega batao">🔍 <span data-i18n="demoResearch">Jankari poochho</span></button>
+        <button class="chip" id="historyChip">🕘 <span data-i18n="demoHistory">Pichla kaam</span></button>
+        <button class="chip" data-demo="Mumbai se Delhi jana hai flight hotel cab sabse sasta plan banao">✈️ Trip plan banao</button>
+        <button class="chip" data-demo="Mera light bill water bill gas bill kitna aaya hai batao aur pay kar do">🧾 Saare bill batao</button>
+        <button class="chip" data-demo="Mere mobile me problem hai khud dhundho aur theek karo">🔧 Mobile theek karo</button>
+        <button class="chip" data-demo="Mummy ke phone se Aadhaar ki photo mujhe bhejo">👩‍👦 Mummy ki madad</button>
+        <button class="chip" data-demo="Bijli office ko phone lagao">📞 Phone lagao</button>
+      </div>
+      <details class="type-box">
+        <summary data-i18n="typeInstead">Bol nahi sakte? Yahan likhiye (optional)</summary>
+        <textarea id="commandText" rows="2" placeholder="Mummy ko bolo kal bazaar jaunga"></textarea>
+        <button id="parseButton" class="primary" data-i18n="understand">Samjho</button>
+      </details>
+    </section>
+
+    <!-- APPROVAL -->
+    <section id="approvalCard" class="card hidden" aria-live="polite">
+      <p class="eyebrow" data-i18n="approvalNeeded">Approval zaroori hai</p>
+      <h2 id="approvalTitle">Bhej dun?</h2>
+      <div id="approvalBody"></div>
+      <p class="safety" id="approvalHint"></p>
+      <div class="actions">
+        <button id="yesButton" class="primary big">✅ <span data-i18n="yes">Haan, kar do</span></button>
+        <button id="noButton" class="danger big">❌ <span data-i18n="no">Nahi</span></button>
+      </div>
+      <button id="voiceYesNoButton" class="secondary wide">🎙️ <span data-i18n="voiceYesNo">Bolkar haan / nahi kahiye</span></button>
+    </section>
+
+    <!-- PRICE COMPARISON -->
+    <section id="compareCard" class="card hidden" aria-live="polite">
+      <p class="eyebrow" data-i18n="compareEyebrow">Universal Price Comparison</p>
+      <h2 id="compareTitle">Sab apps ke daam</h2>
+      <p id="compareSpoken" class="spoken"></p>
+      <div id="compareList"></div>
+      <p class="fineprint" data-i18n="sampleNote">Demo ke sample daam hain. Asli app me live daam aayenge, sheher ke hisaab se badal sakte hain.</p>
+      <button id="compareCancel" class="danger wide" data-i18n="cancelOrder">Order mat karo</button>
+    </section>
+
+    <!-- CART / PAYMENT CONFIRM -->
+    <section id="cartCard" class="card hidden" aria-live="polite">
+      <p class="eyebrow" data-i18n="cartEyebrow">Cart ready hai</p>
+      <h2 id="cartTitle">Order kar dun?</h2>
+      <div id="cartBody"></div>
+      <p class="safety" data-i18n="payNote">Payment par naam aur rakam bolkar sunaya jayega. Aakhri step aapke fingerprint / face se hoga, ya cash on delivery. PIN bolkar kabhi nahi.</p>
+      <div class="actions">
+        <button id="cartYes" class="primary big">✅ <span data-i18n="yesOrder">Haan, order karo</span></button>
+        <button id="cartNo" class="danger big">❌ <span data-i18n="no">Nahi</span></button>
+      </div>
+    </section>
+
+    <!-- YOUTUBE RESULTS -->
+    <section id="youtubeCard" class="card hidden" aria-live="polite">
+      <p class="eyebrow">YouTube</p>
+      <h2 id="youtubeTitle">Kaunsa wala chalau?</h2>
+      <p class="spoken" data-i18n="ytHint">Number boliye — “ek wala”, “do wala” — ya tap kijiye.</p>
+      <div id="youtubeList"></div>
+      <button id="youtubeVoicePick" class="secondary wide">🎙️ <span data-i18n="ytVoice">Bolkar number chuno</span></button>
+      <button id="youtubeCancel" class="danger wide" data-i18n="cancel">Band karo</button>
+    </section>
+
+    <!-- RESEARCH -->
+    <section id="researchCard" class="card hidden" aria-live="polite">
+      <p class="eyebrow" data-i18n="researchEyebrow">Jankari · source ke saath</p>
+      <h2 id="researchTitle"></h2>
+      <p id="researchAnswer" class="spoken"></p>
+      <h3 data-i18n="sources">Source</h3>
+      <ul id="researchSources" class="history"></ul>
+      <p class="fineprint" data-i18n="sampleNote2">Demo ka sample jawab hai. Asli app me live source se jawab aayega.</p>
+      <div class="actions">
+        <button id="researchSpeak" class="secondary">🔊 <span data-i18n="listenAgain">Phir se suno</span></button>
+        <button id="researchClose" class="primary" data-i18n="done">Theek hai</button>
+      </div>
+    </section>
+
+    <!-- DAILY UPDATE -->
+    <section id="updateCard" class="card hidden" aria-live="polite">
+      <p class="eyebrow" data-i18n="updateEyebrow">Roz ka update</p>
+      <h2 id="updateTitle">Aaj ka update</h2>
+      <div id="updateList"></div>
+      <p class="fineprint" data-i18n="sampleNote3">Demo ka sample update hai. Asli app me aapke exam, kaam aur sheher ka asli update aayega.</p>
+      <div class="actions">
+        <button id="updateSpeak" class="secondary">🔊 <span data-i18n="listenAgain">Phir se suno</span></button>
+        <button id="updateClose" class="primary" data-i18n="done">Theek hai</button>
+      </div>
+    </section>
+
+
+    <!-- TRIP PLAN -->
+    <section id="tripCard" class="card hidden" aria-live="polite">
+      <p class="eyebrow">Poora trip · ek command</p>
+      <h2 id="tripTitle">Flight + Hotel + Cab plan</h2>
+      <div id="tripBody"></div>
+      <p class="fineprint">Demo data hai — sample flight, hotel aur cab ke daam. Asli app me live daam compare honge.</p>
+    </section>
+
+    <!-- ALL BILLS -->
+    <section id="billsCard" class="card hidden" aria-live="polite">
+      <p class="eyebrow">Saare bill · ek awaaz</p>
+      <h2 id="billsTitle">Aapke bill</h2>
+      <div id="billsBody"></div>
+      <p class="fineprint">Demo data hai — sample bill rakam. PIN ya OTP kabhi nahi manga jayega.</p>
+    </section>
+
+    <!-- PHONE FIX -->
+    <section id="fixCard" class="card hidden" aria-live="polite">
+      <p class="eyebrow">Mobile problem · khud check</p>
+      <h2 id="fixTitle">Phone check kar raha hun</h2>
+      <div id="fixBody"></div>
+      <p class="fineprint">Demo data hai — sample check result. Bada step (delete / reset) bina aapke Haan ke kabhi nahi hoga.</p>
+    </section>
+
+    <!-- FAMILY REMOTE HELP -->
+    <section id="familyCard" class="card hidden" aria-live="polite">
+      <p class="eyebrow">Parivaar ki madad · permission ke saath</p>
+      <h2 id="familyTitle">Mummy ka kaam, beta bahar se</h2>
+      <div id="familyBody"></div>
+      <p class="fineprint">Demo data hai — photo ki jagah sample card hai, asli Aadhaar photo nahi. Bina Mummy ke Haan ke kuch nahi hoga.</p>
+    </section>
+
+    <!-- SMART CALLING -->
+    <section id="callCard" class="card hidden" aria-live="polite">
+      <p class="eyebrow">Smart calling · number khud dhundho</p>
+      <h2 id="callTitle">Phone lagau?</h2>
+      <div id="callBody"></div>
+      <p class="fineprint">Demo data hai — sample number. Asli app me number confirm karke hi call lagegi.</p>
+    </section>
+
+    <!-- DONE -->
+    <section id="doneCard" class="card hidden success" aria-live="polite">
+      <h2 id="doneTitle">✅ Ho gaya</h2>
+      <p id="doneText" class="spoken"></p>
+      <a id="handoffLink" class="primary link-btn hidden" href="#" target="_blank" rel="noopener">App kholo</a>
+      <button id="doneClose" class="secondary wide" data-i18n="backHome">Wapas boliye</button>
+    </section>
+
+    <!-- CONTACTS -->
+    <section class="card" id="contactsCard">
+      <p class="eyebrow" data-i18n="contactsEyebrow">Apne log</p>
+      <h2 data-i18n="contactsTitle">Naam search nahi karna padega</h2>
+      <p data-i18n="contactsText">VoiceSaathi naam sunkar khud dhundh lega. Demo me Mummy, Papa, Sister pehle se hain. Asli number jodna ho to phone ki contact list se chuno — type karna zaroori nahi.</p>
+      <ul id="contactsList" class="history"></ul>
+      <button id="contactPickerButton" class="primary wide">📇 <span data-i18n="pickContact">Phone ki contact list se chuno</span></button>
+      <p id="pickNote" class="fineprint"></p>
+    </section>
+
+    <!-- HISTORY -->
+    <section class="card" id="historyCard">
+      <h2 data-i18n="historyTitle">Pichla kaam</h2>
+      <ul id="historyList" class="history"></ul>
+      <button id="historyClear" class="secondary wide" data-i18n="historyClear">History saaf karo</button>
+    </section>
+
+    <!-- SETTINGS -->
+    <section class="card" id="settingsCard">
+      <h2 data-i18n="settingsTitle">Settings</h2>
+      <label class="setting-row">
+        <span data-i18n="largeText">Bade akshar</span>
+        <input type="checkbox" id="largeTextToggle" />
+      </label>
+      <label class="setting-row">
+        <span data-i18n="voiceSpeed">Bolne ki speed</span>
+        <select id="voiceSpeedSelect">
+          <option value="0.8">Dheere / Slow</option>
+          <option value="1" selected>Normal</option>
+          <option value="1.25">Tez / Fast</option>
+        </select>
+      </label>
+      <label class="setting-row">
+        <span data-i18n="language">Bhasha / Language</span>
+        <select id="languageSelect">
+          <option value="hi" selected>Hindi (Hinglish)</option>
+          <option value="en">English</option>
+        </select>
+      </label>
+      <button id="settingsTestVoice" class="secondary wide">🔊 <span data-i18n="testVoice">Awaaz test karo</span></button>
+    </section>
+
+    <footer>
+      <p class="fineprint" data-i18n="footer">VoiceSaathi v3 · Web prototype demo. Asli phone me ye Android accessibility se har app ke andar haath-free kaam karega.</p>
+    </footer>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
