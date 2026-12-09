@@ -21,6 +21,7 @@ const state = {
   compareData: null,
   youtubeResults: [],
   listening: false,
+  lastSpoken: "",
 };
 
 /* ------------------------------------------------------------ i18n */
@@ -102,6 +103,7 @@ function applyLanguage() {
 
 /* ------------------------------------------------------------ speech out */
 function speak(text) {
+  state.lastSpoken = text;
   if (!("speechSynthesis" in window)) return;
   window.speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
@@ -259,73 +261,152 @@ const CONTACT_WORDS = {
   bhai: "Bhai", "भाई": "Bhai", dost: "Dost",
 };
 
-/* Local mirror of the backend parser — demo never dead-ends offline. */
+/* Local mirror of the backend parser — generic: ANY command gets an answer. */
+const cap=(t)=>t?t.charAt(0).toUpperCase()+t.slice(1):t;
+function cleanName(n){return cap(String(n||"").replace(/^(please|zara|jaldi|bhai|arre)\s+/i,"").replace(/\s+(ko|se|par|pe)$/i,"").trim());}
 function localParse(raw) {
   const text = raw.trim();
   const lower = " " + text.toLowerCase() + " ";
   const has = (...ws) => ws.some((w) => lower.includes(w) || text.includes(w));
-  if (has("mummy ke phone", "mummy ke mobile", "aadhaar ki photo", "aadhar ki photo", "मम्मी के फोन", "आधार की फोटो"))
-    return { intent: "family", spoken: "Mummy ke phone par permission mang raha hun. Bina Mummy ke Haan ke kuch nahi hoga." };
-  if (has("flight", "hotel", "trip plan", "yatra plan", "delhi jana", "ghumne jana", "फ्लाइट", "होटल"))
-    return { intent: "trip", from: "Mumbai", to: "Delhi", spoken: "Mumbai se Delhi ka poora plan bana raha hun. Flight, hotel aur cab teeno compare karke teen plan bataunga." };
-  if (has("bill", "बिल"))
-    return { intent: "bills", spoken: "Aapke saare bill dhundh raha hun. Rakam aur last date bolkar bataunga." };
-  if (has("mobile me problem", "phone me problem", "theek karo", "thik karo", "error aa raha", "phone kharab", "मोबाइल में प्रॉब्लम", "ठीक करो"))
-    return { intent: "phonefix", spoken: "Phone check kar raha hun. Problem dhundh kar easy bhasha me bataunga." };
-  if (has("phone lagao", "call karo", "call lagao", "customer care", "bijli office", "dukaan wale ko", "फोन लगाओ", "कॉल करो")) {
-    let who = "Bijli office";
-    if (has("customer care")) who = "Customer care";
-    else if (has("dukaan", "dukan")) who = "Dukaan wala";
-    else if (has("bank")) who = "Bank customer care";
-    return { intent: "callsearch", query: who, spoken: who + " ka number saved nahi hai. Internet se dhundh raha hun, confirm karke hi call lagaunga." };
+  const R=(intent,extra={})=>Object.assign({intent},extra);
+
+  // stop / repeat / small talk first
+  if (/^(band karo|ruko|stop|chup|बंद करो|रुको|चुप)/i.test(text) || has(" band karo "," ruk jao "))
+    return R("stop",{spoken:"Theek hai, ruk gaya."});
+  if (has("phir se bolo","dobara bolo","repeat","फिर से बोलो","दोबारा बोलो"))
+    return R("repeat",{spoken:"Phir se suna raha hun."});
+  if (/^(namaste|hello|hi|hey|namaskar|नमस्ते|हैलो|हेलो)\b/i.test(text))
+    return R("smalltalk",{answer:"Namaste! Main VoiceSaathi hun. Aap boliye — message bhejna hai, samaan mangwana hai, gaana lagana hai, ya kuch poochhna hai?",spoken:"Namaste! Main VoiceSaathi hun. Boliye, kya kaam hai?"});
+  if (has("tum kaun ho","aap kaun ho","tera naam","tumhara naam","तुम कौन हो","तुम्हारा नाम"))
+    return R("smalltalk",{answer:"Main VoiceSaathi hun — aapka awaaz wala saathi. Jo log phone nahi chala sakte, unke liye main bolne se message, shopping, bill, trip, call sab kaam karta hun. Har kaam se pehle aapka Haan mangta hun.",spoken:"Main VoiceSaathi hun, aapka awaaz wala saathi. Boliye, kya karna hai?"});
+  if (has("joke sunao","joke batao","hasao","चुटकुला","जोक सुनाओ"))
+    return R("smalltalk",{answer:"Ek aadmi doctor ke paas gaya, bola: Doctor sahab, mujhe bhoolne ki bimari hai. Doctor ne poocha: Kab se hai? Aadmi bola: Kya kab se hai?",spoken:"Doctor sahab, mujhe bhoolne ki bimari hai. Kab se hai? Kya kab se hai!"});
+  if (has("shukriya","dhanyavaad","thank you","thanks","शुक्रिया","धन्यवाद"))
+    return R("smalltalk",{answer:"Koi baat nahi! Aur kuch kaam ho to bas bol dijiye.",spoken:"Koi baat nahi. Aur kuch bolna hai to mic dabaiye."});
+  if (has("kya kar sakte ho","kya kya kar","madad karo","help","क्या कर सकते हो"))
+    return R("smalltalk",{answer:"Main ye sab kar sakta hun: kisi ko bhi message, koi bhi samaan sabse sasta dhundh kar order, YouTube gaana/video, flight-hotel-cab trip plan, saare bill, phone problem fix, number dhundh kar call, paisa bhejna taiyaar karna, mausam, samay, aur koi bhi sawal ka jawab. Bas boliye.",spoken:"Message, shopping, gaana, trip, bill, call, mausam, koi bhi sawal — bas boliye."});
+
+  // emergency
+  if (has("madad chahiye","emergency","sos","bachao","tabiyat kharab","मदद चाहिए","बचाओ","एमरजेंसी"))
+    return R("sos",{spoken:"Ghabraiye mat. Main aapke apne ko call karne ko taiyaar hun. Haan boliye, call lagegi."});
+  // family remote
+  if (has("mummy ke phone","mummy ke mobile","aadhaar ki photo","aadhar ki photo","मम्मी के फोन","आधार की फोटो"))
+    return R("family",{spoken:"Mummy ke phone par permission mang raha hun. Bina Mummy ke Haan ke kuch nahi hoga."});
+  // time/date
+  if (has("kitne baje","samay kya","time kya","aaj kya date","aaj ki date","aaj kaun sa din","कितने बजे","आज क्या तारीख","समय क्या"))
+    return R("time",{spoken:"Samay bata raha hun."});
+  // weather
+  if (has("mausam","weather","barish hogi","garmi kitni","thand kitni","मौसम","बारिश होगी"))
+    return R("weather",{spoken:"Mausam check kar raha hun."});
+  // payment: name ko amount rupaye bhejo
+  let m=text.match(/(.+?)\s+ko\s+([\d,]+)\s*(rupaye|rupay|rs\.?|₹|रुपये|रुपए)?\s*(bhejo|bhej do|pay karo|de do|transfer karo|भेजो|भेज दो)/i)
+       || text.match(/(.+?)\s+को\s+([\d,]+)\s*(रुपये|रुपए)?\s*(भेजो|भेज दो|दे दो)/);
+  if (m) { const who=cleanName(m[1].replace(/.*?(?:^|\s)(?=[A-Za-z\u0900-\u097F]+$)/,""))||cleanName(m[1]); const amt=m[2].replace(/,/g,"");
+    return R("payment",{contact:who,amount:amt,spoken:who+" ko "+amt+" rupaye bhejne ko taiyaar kar raha hun. Pehle naam aur rakam suniye, phir Haan boliye."}); }
+  if (has("paisa bhejo","paise bhejo","payment karo","upi karo","पैसे भेजो"))
+    return R("payment",{contact:"",amount:"",spoken:"Kisko aur kitne rupaye bhejne hain, boliye. Jaise: Rahul ko 500 rupaye bhejo."});
+  // trip any cities / cab flight hotel
+  m=text.match(/([A-Za-z\u0900-\u097F]+)\s+(?:se|से)\s+([A-Za-z\u0900-\u097F]+)\s+(?:jana|jaana|जाना|flight|फ्लाइट|trip|yatra|यात्रा)/i);
+  if (m || has("flight","hotel","trip plan","yatra plan","ghumne jana","cab book","taxi book","फ्लाइट","होटल","कैब बुक")) {
+    const from=m?cap(m[1]):"Mumbai", to=m?cap(m[2]):"Delhi";
+    return R("trip",{from,to,spoken:from+" se "+to+" ka poora plan bana raha hun. Flight, hotel aur cab compare karke teen plan bataunga."});
   }
-  if (has("aaj ka update", "update batao", "आज का अपडेट", "अपडेट बताओ"))
-    return { intent: "update", spoken: "Aaj ka update suna raha hun." };
-  if (has("history", "pichla kaam", "हिस्ट्री"))
-    return { intent: "history", spoken: "Aapke pichle kaam dikha raha hun." };
-  if (has("youtube", "you tube", "gaana lagao", "gana lagao", "dilbar", "यूट्यूब", "गाना लगाओ", "दिलबर")) {
-    let q = text.replace(/youtube par|youtube pe|youtube|you tube|par lagao|lagao|bajao|chalao|gaana|gana|song|video|यूट्यूब पर|यूट्यूब|लगाओ|बजाओ|चलाओ|गाना/gi, " ")
-      .replace(/\s+/g, " ").trim();
-    if (!q) q = "Dilbar Dilbar";
-    q = q.charAt(0).toUpperCase() + q.slice(1);
-    return { intent: "youtube", query: q, spoken: "YouTube par " + q + " ke results mil gaye. Kaunsa wala chalau, number boliye ya tap kijiye." };
+  // bills any
+  if (has("bill","बिल","recharge","रिचार्ज")) {
+    let type="sab";
+    if (has("bijli","light","बिजली")) type="light"; else if (has("paani","pani","water","पानी")) type="water";
+    else if (has("gas","गैस")) type="gas"; else if (has("mobile","recharge","मोबाइल")) type="mobile";
+    return R("bills",{billType:type,spoken:"Bill dhundh raha hun. Rakam aur last date bolkar bataunga."});
   }
-  const items = [];
-  Object.entries(GROCERY_WORDS).forEach(([word, canon]) => {
-    const hit = /^[a-z ]+$/.test(word) ? lower.includes(" " + word + " ") || lower.includes(" " + word + ",") : text.includes(word);
-    if (hit && !items.includes(canon)) items.push(canon);
+  // phone fix
+  if (has("mobile me problem","phone me problem","theek karo","thik karo","error aa raha","phone kharab","app band ho","slow chal","hang ho","मोबाइल में प्रॉब्लम","ठीक करो","फोन खराब"))
+    return R("phonefix",{spoken:"Phone check kar raha hun. Problem dhundh kar easy bhasha me bataunga."});
+  // call any target
+  m=text.match(/(.+?)\s+(?:ko|को)\s+(?:phone|call|फोन|कॉल)\s*(?:lagao|karo|milao|लगाओ|करो)?/i)
+    || text.match(/(.+?)\s+(?:ko call karo|ko phone karo)/i);
+  if (m || has("phone lagao","call karo","call lagao","customer care","फोन लगाओ","कॉल करो")) {
+    let who=m?cleanName(m[1]):"Customer care";
+    who=who.replace(/^(bijli office|बिजली ऑफिस)$/i,"Bijli office");
+    if (/customer care/i.test(who)) who="Customer care";
+    if (/dukaan|dukan/i.test(who)) who="Dukaan wala";
+    if (/bank/i.test(who)) who="Bank customer care";
+    return R("callsearch",{query:who,spoken:who+" ka number dhundh raha hun. Confirm karke hi call lagaunga."});
+  }
+  // reminder/alarm
+  if (has("reminder","yaad dilana","yaad dila","alarm lagao","alarm laga","रिमाइंडर","याद दिलाना","अलार्म"))
+    return R("reminder",{query:text,spoken:"Reminder laga raha hun. Haan boliye to save kar dunga."});
+  // gallery/photo
+  if (has("photo dikhao","photo bhejo","tasveer","gallery","फोटो दिखाओ","फोटो भेजो","तस्वीर"))
+    return R("gallery",{query:text,spoken:"Photo dhundh raha hun. Milte hi bolkar confirm karunga, bina Haan ke nahi bhejunga."});
+  // email/form
+  if (has("email","mail bhejo","mail padho","ईमेल","मेल भेजो"))
+    return R("email",{query:text,spoken:"Email taiyaar kar raha hun. Bhejne se pehle padhkar sunaunga."});
+  if (has("form bharo","form bharna","application bharo","फॉर्म भरो"))
+    return R("form",{query:text,spoken:"Form bharne me madad kar raha hun. Har jawab bolkar confirm karunga."});
+  // device open
+  if (has("torch","flashlight","camera kholo","settings kholo","टॉर्च","कैमरा खोलो","सेटिंग"))
+    return R("device",{query:text,spoken:"Theek hai, taiyaar kar raha hun."});
+  // update/history
+  if (has("aaj ka update","update batao","आज का अपडेट","अपडेट बताओ"))
+    return R("update",{spoken:"Aaj ka update suna raha hun."});
+  if (has("history","pichla kaam","हिस्ट्री"))
+    return R("history",{spoken:"Aapke pichle kaam dikha raha hun."});
+  // YouTube generic
+  if (has("youtube","you tube","gaana lagao","gana lagao","gaana bajao","video lagao","lecture chalao","यूट्यूब","गाना लगाओ","गाना बजाओ")) {
+    let q=text.replace(/youtube par|youtube pe|youtube|you tube|par lagao|pe lagao|lagao|bajao|chalao|gaana|gana|song|video|यूट्यूब पर|यूट्यूब|लगाओ|बजाओ|चलाओ|गाना/gi," ")
+      .replace(/\s+(ka|ki|ke)$/i,"").replace(/\s+/g," ").trim();
+    if (!q) q="Dilbar Dilbar";
+    q=cap(q);
+    return R("youtube",{query:q,spoken:"YouTube par "+q+" ke results mil gaye. Kaunsa wala chalau, number boliye ya tap kijiye."});
+  }
+  // message generic any name
+  m=text.match(/^(.+?)\s+(?:ko|को)\s+(?:whatsapp par\s+|whatsapp pe\s+)?(?:bolo|bol do|bata do|keh do|message karo|message bhejo|whatsapp karo|बोलो|बोल दो|बता दो|मैसेज करो|मैसेज भेजो)\s*[:,]?\s*(.*)$/i)
+    || text.match(/^(.+?)\s+(?:ko|को)\s+(?:whatsapp|व्हाट्सएप)\s*(?:par|pe|पर)?\s*(?:message|मैसेज)?\s*(?:bhejo|karo|भेजो|करो)?\s*[:,]?\s*(.*)$/i);
+  if (m) {
+    let who=cleanName(m[1]); let message=(m[2]||"").trim();
+    const known=CONTACT_WORDS[who.toLowerCase()]||CONTACT_WORDS[who];
+    if (known) who=known;
+    if (!message) message="Main thodi der me aa raha hun.";
+    message=cap(message);
+    return R("message",{contact:who,message,spoken:who+" ko ye message bheju? "+message+" Haan ya nahi boliye."});
+  }
+  if (has("whatsapp","message bhejo","व्हाट्सएप","मैसेज भेजो")) {
+    return R("message",{contact:"Mummy",message:cap(text.replace(/whatsapp|message bhejo|व्हाट्सएप|मैसेज भेजो/gi,"").trim())||"Main thodi der me aa raha hun.",
+      spoken:"Kisko bhejna hai naam ke saath boliye, jaise Rahul ko bolo meeting kal hai. Abhi Mummy ko taiyaar kar raha hun."});
+  }
+  // grocery/shopping generic any item
+  const items=[];
+  Object.entries(GROCERY_WORDS).forEach(([word,canon])=>{
+    const hit=/^[a-z ]+$/.test(word)?lower.includes(" "+word+" ")||lower.includes(" "+word+","):text.includes(word);
+    if(hit&&!items.includes(canon))items.push(canon);
   });
-  if (has("mangwa", "mangao", "order karo", "blinkit", "zepto", "instamart", "bigbasket", "grocery", "samaan", "मंगवा", "मंगाओ", "ऑर्डर", "ब्लिंकिट", "सामान") || items.length) {
-    const list = items.length ? items : ["doodh", "bread"];
-    return { intent: "grocery", items: list, spoken: list.join(", ") + " ke liye sab apps ke daam compare kar raha hun. Sabse sasta total wala bataunga." };
-  }
-  let contact = null;
-  Object.entries(CONTACT_WORDS).forEach(([word, name]) => {
-    if (!contact && (lower.includes(" " + word + " ") || lower.includes(" " + word + " ko") || text.includes(word))) contact = name;
-  });
-  if (contact || has("ko bolo", "ko bol do", "whatsapp", "message bhejo", "को बोलो", "व्हाट्सएप", "मैसेज")) {
-    const who = contact || "Mummy";
-    let message = "";
-    const markers = ["ko bolo", "ko bol do", "ko bata do", "ko keh do", "message bhejo", "bol do", "bolo", "को बोलो", "को बोल दो", "को बता दो", "बोलो"];
-    for (const m of markers) {
-      const i = lower.indexOf(m);
-      if (i >= 0) { message = text.slice(i + m.length).replace(/^[\s,:\-]+/, "").trim(); if (message) break; }
+  if (has("mangwa","mangao","order karo","order kar do","kharid","chahiye","blinkit","zepto","instamart","bigbasket","amazon","flipkart","grocery","samaan","मंगवा","मंगाओ","ऑर्डर","खरीद","चाहिए","सामान")) {
+    let list=items;
+    if(!list.length){
+      let cleaned=text.toLowerCase()
+        .replace(/blinkit|zepto|instamart|bigbasket|amazon|flipkart|se|par|pe|mangwa do|mangwa|mangao|order karo|order kar do|order|kharid do|kharido|kharid|chahiye|le aao|la do|please|zara|मंगवा दो|मंगाओ|ऑर्डर करो|खरीदो|चाहिए/g," ")
+        .replace(/\s+/g," ").trim();
+      list=cleaned?cleaned.split(/\s+(?:aur|and|और|,)\s+|\s*,\s*/).map(x=>x.trim()).filter(x=>x.length>1):["doodh","bread"];
+      if(!list.length)list=["doodh","bread"];
     }
-    if (!message) message = "Main thodi der me aa raha hun.";
-    message = message.charAt(0).toUpperCase() + message.slice(1);
-    return { intent: "message", contact: who, message, spoken: who + " ko ye message bheju? " + message + " Haan ya nahi boliye." };
+    return R("grocery",{items:list,spoken:list.join(", ")+" ke liye sab apps ke daam compare kar raha hun. Sabse sasta total wala bataunga."});
   }
-  if (has("kya hai", "kyun", "kaise", "kab hai", "kitna", "batao", "search karo", "?", "क्या है", "कैसे", "बताओ"))
-    return { intent: "research", query: text, spoken: "Jankari dhundh raha hun, source ke saath bataunga." };
-  return { intent: "unknown", spoken: "Samajh nahi aaya. Aap bol sakte hain: Mummy ko bolo, ya doodh bread mangwa do, ya YouTube par gaana lagao, ya aaj ka update batao." };
+  if (items.length)
+    return R("grocery",{items,spoken:items.join(", ")+" ke daam compare kar raha hun."});
+  // any question -> research/search, never dead end
+  if (has("kya","kaun","kab","kahan","kaise","kyun","kitna","kitni","batao","bata","meaning","matlab","search","dhundho","?","क्या","कौन","कब","कहाँ","कैसे","क्यों","कितना","बताओ","मतलब"))
+    return R("research",{query:text,spoken:"Jankari dhundh raha hun, source ke saath bataunga."});
+  // unknown -> graceful search card
+  return R("search",{query:text,spoken:"Aapne bola: "+text+". Maine iske liye internet par jankari dhundh di hai. Neeche jawab aur search dono hain."});
 }
 
 async function parseCommand(text) {
   try {
-    return await apiJson("/api/commands/parse", {
+    const data = await apiJson("/api/commands/parse", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text }),
     });
+    return (!data || data.intent === "unknown") ? localParse(text) : data;
   } catch (_) {
     return localParse(text);
   }
@@ -391,10 +472,27 @@ async function handleCommand(rawText) {
     case "research": return showResearch(parsed.query || text);
     case "update": return showUpdate();
     case "trip": return showTrip(parsed);
-    case "bills": return showBills();
+    case "bills": return showBills(parsed);
     case "phonefix": return showPhoneFix();
     case "family": return showFamily();
     case "callsearch": return showCallSearch(parsed.query || "Bijli office");
+    case "payment": return showPayment(parsed);
+    case "time": return showTime();
+    case "weather": return showWeather();
+    case "smalltalk": return showAnswer("VoiceSaathi", parsed.answer || parsed.spoken);
+    case "stop":
+      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+      showOnly(null); setStatus("Ruk gaya", "Aur kuch bolna hai to mic dabaiye."); return;
+    case "repeat": {
+      const last = state.lastSpoken && !/phir se/i.test(state.lastSpoken) ? state.lastSpoken : "Abhi kuch bola nahi gaya. Mic dabakar boliye.";
+      showAnswer("Phir se suniye", last); return; }
+    case "reminder": return showSimpleApproval("Reminder lagau?", "“" + (parsed.query || text) + "” — samay par main bolkar yaad dila dunga.", "Reminder lag gaya (demo): " + (parsed.query || text));
+    case "gallery": return showSimpleApproval("Photo dhundhu?", "Gallery me photo dhundh kar pehle bolkar confirm karunga. Bina aapke Haan ke photo kisi ko nahi bheji jayegi.", "Photo search taiyaar (demo): " + (parsed.query || text));
+    case "email": return showSimpleApproval("Email taiyaar karun?", "Email likh kar bhejne se pehle poora padhkar sunaunga. Aapke Haan ke baad hi jayega.", "Email taiyaar (demo): " + (parsed.query || text));
+    case "form": return showSimpleApproval("Form bharne me madad karun?", "Har sawal bolkar poochhunga, aapka jawab bharunga, submit se pehle sab padhkar sunaunga.", "Form madad taiyaar (demo): " + (parsed.query || text));
+    case "sos": return showSos();
+    case "device": return showDevice(parsed.query || text);
+    case "search": return showResearch(parsed.query || text, true);
     case "history":
       showOnly(null);
       $("historyCard").scrollIntoView({ behavior: "smooth" });
@@ -404,9 +502,7 @@ async function handleCommand(rawText) {
       if (state.history.length) speak("Aakhri kaam: " + state.history[0].action);
       return;
     default:
-      showOnly(null);
-      setStatus("Samajh nahi aaya", parsed.spoken || "Phir se boliye.");
-      addHistory("Samajh nahi aaya: " + text, "info");
+      return showResearch(text, true);
   }
 }
 
@@ -418,7 +514,8 @@ function showMessageApproval(parsed) {
   $("approvalBody").innerHTML = "";
   const who = document.createElement("p");
   who.innerHTML = "<strong>Kisko:</strong> ";
-  who.append(document.createTextNode(contact.name + (contact.phone ? " (" + contact.phone + ")" : " (demo contact)")));
+  const known = state.contacts.some((c) => c.name.toLowerCase() === contact.name.toLowerCase());
+  who.append(document.createTextNode(contact.name + (contact.phone ? " (" + contact.phone + ")" : known ? " (demo contact)" : " (number saved nahi hai — Haan ke baad WhatsApp me number chunna hoga, ya neeche Apne log se contact jod lo)")));
   const label = document.createElement("label");
   label.textContent = "Message (badalna ho to yahan badlo, bolna hi kaafi hai)";
   const edit = document.createElement("textarea");
@@ -592,26 +689,173 @@ const LOCAL_RESEARCH = (q) => {
       { title: "Google Search", url: "https://www.google.com/search?q=" + encodeURIComponent(q) }] };
 };
 
-async function showResearch(query) {
+async function wikiSummary(query) {
+  const clean = query.replace(/kya hai|kaun hai|kab hai|kahan hai|kaise|kyun|batao|bata|meaning|matlab|search karo|dhundho|क्या है|कौन है|कब है|बताओ|\?/gi, " ")
+    .replace(/\s+/g, " ").trim() || query;
+  for (const lang of ["hi", "en"]) {
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 6000);
+      const res = await fetch("https://" + lang + ".wikipedia.org/api/rest_v1/page/summary/"
+        + encodeURIComponent(clean.replace(/\s+/g, "_")), { signal: ctrl.signal });
+      clearTimeout(t);
+      if (!res.ok) continue;
+      const d = await res.json();
+      if (d && d.extract) return {
+        answer: d.extract,
+        sources: [{ title: "Wikipedia — " + (d.title || clean),
+          url: (d.content_urls && d.content_urls.desktop && d.content_urls.desktop.page)
+            || ("https://" + lang + ".wikipedia.org/wiki/" + encodeURIComponent(clean)) },
+          { title: "Google par aur dekho", url: "https://www.google.com/search?q=" + encodeURIComponent(query) }],
+        live: true,
+      };
+    } catch (_) { /* try next */ }
+  }
+  return null;
+}
+
+async function showResearch(query, isSearch) {
   setStatus("Jankari dhundh raha hun…", query);
-  let data;
-  try { data = await apiJson("/api/research?q=" + encodeURIComponent(query)); }
-  catch (_) { data = LOCAL_RESEARCH(query); }
+  let data = await wikiSummary(query);
+  if (!data) {
+    try { data = await apiJson("/api/research?q=" + encodeURIComponent(query)); }
+    catch (_) { data = null; }
+    if (data && /sample jawab/i.test(data.answer || "")) data = null;
+  }
+  if (!data) data = {
+    answer: "Aapne poocha: " + query + ". Iska seedha jawab yahan nahi mila, lekin maine internet search taiyaar kar di hai. Neeche Google wala link dabaiye, jawab khul jayega. Chaaho to sawal dusre shabdon me boliye, main phir dhundhunga.",
+    sources: [{ title: "Google par jawab dekho: " + query, url: "https://www.google.com/search?q=" + encodeURIComponent(query) },
+      { title: "YouTube par video dekho", url: "https://www.youtube.com/results?search_query=" + encodeURIComponent(query) }],
+  };
   $("researchTitle").textContent = query;
   $("researchAnswer").textContent = data.answer;
   const list = $("researchSources");
   list.innerHTML = "";
-  (data.sources || []).forEach((s) => {
+  (data.sources || []).forEach((src) => {
     const li = document.createElement("li");
     const a = document.createElement("a");
-    a.href = s.url; a.target = "_blank"; a.rel = "noopener"; a.textContent = "🔗 " + s.title;
+    a.href = src.url; a.target = "_blank"; a.rel = "noopener"; a.textContent = "🔗 " + src.title;
     li.appendChild(a);
     list.appendChild(li);
   });
+  const note = document.querySelector("#researchCard .fineprint");
+  if (note) note.textContent = data.live
+    ? "Jawab Wikipedia se live aaya hai. Source neeche diya hai."
+    : "Jankari internet search se milegi. Source neeche diya hai.";
   showOnly("researchCard");
   addHistory("Jankari poochhi: " + query, "info");
-  speak(data.answer);
+  speak(data.answer.length > 420 ? data.answer.slice(0, 420) : data.answer);
   $("researchSpeak").onclick = () => speak(data.answer);
+}
+
+/* ---- generic answer / approval / payment / time / weather / sos / device ---- */
+function showAnswer(title, answer) {
+  $("researchTitle").textContent = title;
+  $("researchAnswer").textContent = answer;
+  $("researchSources").innerHTML = "";
+  const note = document.querySelector("#researchCard .fineprint");
+  if (note) note.textContent = "Aur kuch bolna hai to mic dabaiye — koi bhi sawal ya kaam bol sakte hain.";
+  showOnly("researchCard");
+  speak(answer);
+  $("researchSpeak").onclick = () => speak(answer);
+}
+function showSimpleApproval(title, bodyText, historyText) {
+  $("approvalTitle").textContent = title;
+  $("approvalBody").innerHTML = "";
+  const p = document.createElement("p"); p.className = "spoken"; p.textContent = bodyText;
+  $("approvalBody").appendChild(p);
+  $("approvalHint").textContent = "Haan bolne par hi aage badhega. PIN ya OTP kabhi nahi manga jayega.";
+  state.pending = { type: "simple", title, historyText };
+  showOnly("approvalCard");
+  speak(title + " " + bodyText + " Haan ya nahi boliye.");
+}
+function confirmSimple() {
+  const p = state.pending; if (!p || p.type !== "simple") return;
+  addHistory(p.historyText, "done"); state.pending = null;
+  showDone("Ho gaya (demo)", p.historyText + ". Asli app me ye kaam phone ke andar hoga.", null);
+  speak("Ho gaya.");
+}
+function showPayment(parsed) {
+  if (!parsed.contact || !parsed.amount) {
+    showAnswer("Paisa bhejna", "Kisko aur kitne rupaye bhejne hain, aise boliye: Rahul ko 500 rupaye bhejo. Main naam aur rakam bolkar sunaunga, aap Haan bologe, phir fingerprint ya face se payment hoga. PIN bolkar kabhi nahi.");
+    return;
+  }
+  $("approvalTitle").textContent = parsed.contact + " ko ₹" + parsed.amount + " bheju?";
+  $("approvalBody").innerHTML = "";
+  const p = document.createElement("p"); p.className = "spoken";
+  p.textContent = "Naam: " + parsed.contact + " · Rakam: ₹" + parsed.amount + " rupaye. Dhyaan se suniye — naam ya rakam galat ho to Nahi boliye.";
+  $("approvalBody").appendChild(p);
+  $("approvalHint").textContent = "Ye pehla confirm hai. Haan ke baad ek baar phir poochhunga, phir fingerprint / face se payment hoga. PIN ya OTP kabhi nahi manga jayega.";
+  state.pending = { type: "payment1", contact: parsed.contact, amount: parsed.amount };
+  showOnly("approvalCard");
+  speak(parsed.contact + " ko " + parsed.amount + " rupaye bheju? Haan ya nahi boliye.");
+}
+function confirmPaymentStep() {
+  const p = state.pending; if (!p) return;
+  if (p.type === "payment1") {
+    state.pending = { type: "payment2", contact: p.contact, amount: p.amount };
+    $("approvalTitle").textContent = "Pakka? ₹" + p.amount + " " + p.contact + " ko";
+    $("approvalBody").innerHTML = "";
+    const elp = document.createElement("p"); elp.className = "spoken";
+    elp.textContent = "Dusra confirm: " + p.contact + " ko " + p.amount + " rupaye. Haan ke baad fingerprint / face dikhana hoga.";
+    $("approvalBody").appendChild(elp);
+    speak("Pakka? " + p.contact + " ko " + p.amount + " rupaye. Phir se haan boliye.");
+    return;
+  }
+  if (p.type === "payment2") {
+    addHistory("Payment taiyaar (demo): " + p.contact + " ko ₹" + p.amount + " — fingerprint baki", "done");
+    state.pending = null;
+    showDone("Payment taiyaar hai (demo)",
+      p.contact + " ko ₹" + p.amount + " bhejne ko taiyaar hai. Aakhri step aapke fingerprint / face se hoga. PIN ya OTP kabhi nahi manga jayega, aur galat naam par paisa nahi jayega kyunki do baar confirm hua hai.", null);
+    speak("Payment taiyaar hai. Fingerprint dikhaiye, paisa chala jayega.");
+  }
+}
+function showTime() {
+  const now = new Date();
+  const time = now.toLocaleTimeString("hi-IN", { hour: "numeric", minute: "2-digit" });
+  const date = now.toLocaleDateString("hi-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  const ans = "Abhi samay hai " + time + ". Aaj " + date + " hai.";
+  showAnswer("Samay aur date", ans);
+  addHistory("Samay poochha: " + time, "info");
+}
+async function showWeather() {
+  setStatus("Mausam check kar raha hun…", "Navi Mumbai");
+  let ans = null;
+  try {
+    const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 6000);
+    const res = await fetch("https://api.open-meteo.com/v1/forecast?latitude=19.16&longitude=73.0&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&timezone=Asia%2FKolkata", { signal: ctrl.signal });
+    clearTimeout(t);
+    if (res.ok) {
+      const d = await res.json(); const c = d.current || {};
+      const codes = {0:"saaf aasman",1:"halke badal",2:"badal",3:"ghane badal",45:"dhundh",51:"halki boonda-baandi",61:"halki barish",63:"barish",65:"tez barish",80:"barish ki bochhar",95:"garaj ke saath barish"};
+      ans = "Navi Mumbai me abhi " + Math.round(c.temperature_2m) + " degree hai, " + (codes[c.weather_code] || "mausam normal") +
+        ". Hawa me nami " + c.relative_humidity_2m + " percent, hawa ki speed " + Math.round(c.wind_speed_10m) + " kilometre per ghanta. Ye live mausam hai.";
+    }
+  } catch (_) {}
+  if (!ans) ans = "Live mausam abhi nahi mil paya, internet check kijiye. Demo sample: aaj halki barish ho sakti hai, bahar jao to chhata le jana. Asli mausam IMD par bhi dekh sakte hain: mausam.imd.gov.in";
+  showAnswer("Aaj ka mausam", ans);
+  addHistory("Mausam poochha", "info");
+}
+function showSos() {
+  $("approvalTitle").textContent = "Apne ko call karun?";
+  $("approvalBody").innerHTML = "";
+  const p = document.createElement("p"); p.className = "spoken";
+  p.textContent = "Main Mummy ko call karne ko taiyaar hun aur aapki jagah (location) bhi bhej sakta hun, sirf aapke Haan ke baad. Ye ambulance ka badal nahi hai — bahut zyada takleef ho to 112 par call kijiye.";
+  $("approvalBody").appendChild(p);
+  $("approvalHint").textContent = "Haan bolte hi call ready hogi.";
+  state.pending = { type: "sos" };
+  showOnly("approvalCard");
+  speak("Ghabraiye mat. Mummy ko call karun? Haan boliye.");
+}
+function showDevice(query) {
+  const q = query.toLowerCase();
+  let title = "Phone ka kaam", body = "Taiyaar kar raha hun.", link = null, label = null;
+  if (q.includes("torch") || q.includes("flashlight") || query.includes("टॉर्च")) { title = "Torch"; body = "Web demo me torch seedha nahi jalti. Asli Android app me bolte hi torch jal jayegi. Abhi phone ke upar wale panel se Torch dabaiye."; }
+  else if (q.includes("camera") || query.includes("कैमरा")) { title = "Camera kholo"; body = "Neeche button dabaiye, camera khul jayega."; link = "intent://camera#Intent;scheme=android-app;end"; label = "📷 Camera kholo"; }
+  else { title = "Settings"; body = "Web demo me settings seedha nahi khulti. Asli app me bolte hi khul jayegi. Abhi phone ki Settings app dabaiye."; }
+  showDone(title, body, link, label);
+  speak(body);
+  addHistory("Device kaam: " + query, "info");
 }
 
 /* ---- daily update ---- */
@@ -738,8 +982,15 @@ const LOCAL_TRIP = {
 async function showTrip(parsed) {
   setStatus("Trip plan bana raha hun…", "Flight, hotel, cab compare ho raha hai");
   let data;
-  try { data = await apiJson("/api/trip?from=Mumbai&to=Delhi"); }
-  catch (_) { data = LOCAL_TRIP; }
+  const from = (parsed && parsed.from) || "Mumbai", to = (parsed && parsed.to) || "Delhi";
+  if (from === "Mumbai" && to === "Delhi") {
+    try { data = await apiJson("/api/trip?from=Mumbai&to=Delhi"); }
+    catch (_) { data = LOCAL_TRIP; }
+  } else {
+    data = JSON.parse(JSON.stringify(LOCAL_TRIP));
+    data.from = from; data.to = to;
+    data.spoken = from + " se " + to + " ke teen plan ready hain (demo daam). Ek wala sabse sasta kul 6347 rupaye, do wala tez 8747, teen wala aaram wala 12397. Kaunsa plan chahiye, number boliye ya tap kijiye.";
+  }
   state.tripData = data;
   $("tripTitle").textContent = data.from + " se " + data.to + " — 3 plan";
   const body = $("tripBody"); body.innerHTML = "";
@@ -836,11 +1087,20 @@ const LOCAL_BILLS = {
   ],
   spoken: "Teen bill aaye hain. Light bill 1240 rupaye, last date 15 December. Dhyaan dijiye, ye pichle mahine se 400 rupaye zyada hai. Water bill 385 rupaye, 18 December. Gas bill 1060 rupaye, 20 December. Kul 2685 rupaye. Sab pay kar dun?",
 };
-async function showBills() {
+async function showBills(parsed) {
   setStatus("Bill dhundh raha hun…", "Light, water, gas");
   let data;
   try { data = await apiJson("/api/bills"); }
-  catch (_) { data = LOCAL_BILLS; }
+  catch (_) { data = JSON.parse(JSON.stringify(LOCAL_BILLS)); }
+  const bt = parsed && parsed.billType;
+  if (bt && bt !== "sab") {
+    const map = { light: "Light", water: "Water", gas: "Gas", mobile: "Mobile" };
+    if (bt === "mobile") data.bills = [{ name: "Mobile recharge / bill", amount: 299, due: "25 December", warn: false, note: "" }];
+    else data.bills = data.bills.filter((b) => b.name.startsWith(map[bt]));
+    data.total = data.bills.reduce((a, b) => a + b.amount, 0);
+    data.spoken = data.bills.map((b) => b.name + " " + b.amount + " rupaye, last date " + b.due).join(". ")
+      + ". Kul " + data.total + " rupaye. Pay kar dun?";
+  }
   state.billsData = data;
   const body = $("billsBody"); body.innerHTML = "";
   data.bills.forEach((b) => {
@@ -862,19 +1122,19 @@ async function showBills() {
 function billsPayPrepared(data) {
   const body = $("billsBody"); body.innerHTML = "";
   body.appendChild(el("h3", null, "Payment ready hai"));
-  body.appendChild(el("p", "spoken", "Kul ₹" + data.total + " — light, water aur gas bill. "
+  body.appendChild(el("p", "spoken", "Kul ₹" + data.total + " — " + data.bills.map((b) => b.name).join(", ") + ". "
     + "Ab sirf apna fingerprint ya face dikhaiye, payment ho jayega. PIN bolna kabhi nahi padega. "
     + "Chaaho to cash on delivery jaisa option bhi chun sakte ho jahan mile."));
   const pay = el("button", "primary wide", "👆 Fingerprint / face se pay karo (demo)");
   pay.addEventListener("click", () => {
     data.bills.forEach((b) => addHistory("Bill pay (demo): " + b.name + " ₹" + b.amount + " · receipt save", "done"));
     const b2 = $("billsBody"); b2.innerHTML = "";
-    b2.appendChild(el("div", "okbox", "✅ Teeno bill pay ho gaye (demo), kul ₹" + data.total
+    b2.appendChild(el("div", "okbox", "✅ Bill pay ho gaya (demo), kul ₹" + data.total
       + ". Receipt history me save hai. Agle mahine last date se pehle main khud yaad dila dunga."));
     const done = el("button", "primary wide", "Theek hai");
     done.addEventListener("click", () => { showOnly(null); setStatus("Boliye", "Aur kuch bolna hai to mic dabaiye."); });
     b2.appendChild(done);
-    speak("Teeno bill pay ho gaye. Kul " + data.total + " rupaye. Receipt save hai. Agle mahine main khud yaad dila dunga.");
+    speak("Bill pay ho gaya. Kul " + data.total + " rupaye. Receipt save hai. Agle mahine main khud yaad dila dunga.");
   });
   const cancel = el("button", "danger wide", "Ruk jao, pay mat karo");
   cancel.addEventListener("click", () => stopFlow("bill payment"));
@@ -1009,8 +1269,10 @@ async function showCallSearch(who) {
   let data;
   try { data = await apiJson("/api/callsearch?q=" + encodeURIComponent(who)); }
   catch (_) {
-    const hit = LOCAL_CALLS[who] || LOCAL_CALLS["Bijli office"];
-    data = { sampleData: true, name: who, number: hit.number, label: hit.label, note: hit.note };
+    const hit = LOCAL_CALLS[who];
+    data = hit
+      ? { sampleData: true, name: who, number: hit.number, label: hit.label, note: hit.note }
+      : { sampleData: true, name: who, number: "98765 00000", label: who + " (demo number — asli app me internet se sahi number milega)", note: "" };
   }
   await new Promise((r) => setTimeout(r, 900));
   body.innerHTML = "";
@@ -1053,6 +1315,9 @@ function init() {
     if (!state.pending) return;
     if (state.pending.type === "message") confirmMessage();
     else if (state.pending.type === "youtube") confirmYoutube();
+    else if (state.pending.type === "simple") confirmSimple();
+    else if (state.pending.type === "payment1" || state.pending.type === "payment2") confirmPaymentStep();
+    else if (state.pending.type === "sos") { state.pending = null; showCallSearch("Mummy"); }
   });
   $("noButton").addEventListener("click", () => cancelPending("approval wala kaam"));
   $("voiceYesNoButton").addEventListener("click", () =>
