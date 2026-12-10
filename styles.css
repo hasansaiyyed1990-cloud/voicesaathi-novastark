@@ -131,3 +131,10 @@ footer { text-align: center; margin-top: 24px; }
 .spin { display:inline-block; animation:spin 1s linear infinite; }
 @keyframes spin { to { transform:rotate(360deg); } }
 @media (max-width:520px){ .two-panel{grid-template-columns:1fr;} }
+
+.product-hero{background:#06281f;border:2px solid var(--teal);border-radius:18px;padding:18px;margin:12px 0}
+.product-hero .pname{font-size:1.55rem;font-weight:900;line-height:1.25}
+.product-hero .ppack{color:var(--muted);font-weight:700;margin-top:2px}
+.product-hero .pprice{font-size:2rem;font-weight:900;color:var(--teal);margin-top:10px}
+.product-hero .pmeta{color:var(--text);margin-top:4px}
+.product-hero .pmeta b{color:var(--gold)}
