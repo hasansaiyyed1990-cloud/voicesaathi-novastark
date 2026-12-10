@@ -254,6 +254,12 @@ const GROCERY_WORDS = {
   seb: "seb", apple: "seb", "सेब": "seb", dahi: "dahi", curd: "dahi", "दही": "dahi",
   paneer: "paneer", "पनीर": "paneer", biscuit: "biscuit", "बिस्कुट": "biscuit",
   maggi: "maggi", "मैगी": "maggi", dal: "dal", "दाल": "dal",
+  shampoo: "shampoo", sabun: "sabun", soap: "sabun", cream: "face cream",
+  iphone: "iphone", samsung: "samsung phone", phone: "smartphone", mobile: "smartphone",
+  laptop: "laptop", headphone: "headphones", headphones: "headphones", earbuds: "earbuds",
+  shoes: "shoes", jute: "shoes", shirt: "shirt", jeans: "jeans", watch: "smartwatch", ghadi: "smartwatch",
+  tv: "tv", fridge: "fridge", "washing machine": "washing machine",
+  chocolate: "chocolate", "ice cream": "ice cream", haldi: "haldi", kela2: "kela",
 };
 const CONTACT_WORDS = {
   mummy: "Mummy", maa: "Mummy", "मम्मी": "Mummy", "माँ": "Mummy", "मां": "Mummy",
@@ -264,6 +270,33 @@ const CONTACT_WORDS = {
 /* Local mirror of the backend parser — generic: ANY command gets an answer. */
 const cap=(t)=>t?t.charAt(0).toUpperCase()+t.slice(1):t;
 function cleanName(n){return cap(String(n||"").replace(/^(please|zara|jaldi|bhai|arre)\s+/i,"").replace(/\s+(ko|se|par|pe)$/i,"").trim());}
+
+/* Product phrase extraction: brand / model / size jo bola, wahi rakho.
+   "iPhone 17" ko "iphone", "Mother Dairy doodh" ko "doodh" mat banao. */
+function parseProductItems(text) {
+  let t = " " + String(text || "").toLowerCase() + " ";
+  t = t
+    .replace(/\b(blinkit|zepto|instamart|bigbasket|amazon|flipkart)\b/g, " ")
+    .replace(/\b(sabse sasta|sabse achha|best|cheapest)\b/g, " ")
+    .replace(/\b(mangwa do|mangwa|mangao|manga do|order karo|order kar do|order|kharid do|kharido|kharid|chahiye|dikha do|dikhao|dikha|price batao|daam batao|kitne ka hai|kitne ki hai|kitne ka|kitne ki|rate batao|le aao|la do|buy karo|buy|please|zara|mujhe|mere liye|bhai|arre)\b/g, " ")
+    .replace(/(मंगवा दो|मंगवा|मंगाओ|ऑर्डर करो|ऑर्डर|खरीदो|खरीद|चाहिए|दिखा दो|दिखाओ|दाम बताओ|कितने का है|कितने का|ले आओ|ला दो|मुझे|कृपया)/g, " ")
+    .replace(/\s+(se|par|pe|ka|ki|ke|ko)\s+/g, " ")
+    .replace(/[।.!?]+/g, " ");
+  const segments = t.split(/\s+(?:aur|and|और)\s+|\s*,\s*|\s+\+\s+/).map((s) => s.trim()).filter(Boolean);
+  const out = [];
+  segments.forEach((seg) => {
+    seg = seg.replace(/\s+/g, " ").trim();
+    if (!seg || seg.length < 2) return;
+    // "doodh bread anda" jaisi list bina 'aur' ke: har known shabd alag product
+    const words = seg.split(" ");
+    if (words.length > 1 && words.every((w) => GROCERY_WORDS[w])) {
+      words.forEach((w) => { if (!out.includes(w)) out.push(w); });
+      return;
+    }
+    if (!out.includes(seg)) out.push(seg);
+  });
+  return out;
+}
 function localParse(raw) {
   const text = raw.trim();
   const lower = " " + text.toLowerCase() + " ";
@@ -380,27 +413,34 @@ function localParse(raw) {
     const hit=/^[a-z ]+$/.test(word)?lower.includes(" "+word+" ")||lower.includes(" "+word+","):text.includes(word);
     if(hit&&!items.includes(canon))items.push(canon);
   });
-  if (has("mangwa","mangao","order karo","order kar do","kharid","chahiye","blinkit","zepto","instamart","bigbasket","amazon","flipkart","grocery","samaan","मंगवा","मंगाओ","ऑर्डर","खरीद","चाहिए","सामान")) {
-    let list=items;
-    if(!list.length){
-      let cleaned=text.toLowerCase()
-        .replace(/blinkit|zepto|instamart|bigbasket|amazon|flipkart|se|par|pe|mangwa do|mangwa|mangao|order karo|order kar do|order|kharid do|kharido|kharid|chahiye|le aao|la do|please|zara|मंगवा दो|मंगाओ|ऑर्डर करो|खरीदो|चाहिए/g," ")
-        .replace(/\s+/g," ").trim();
-      list=cleaned?cleaned.split(/\s+(?:aur|and|और|,)\s+|\s*,\s*/).map(x=>x.trim()).filter(x=>x.length>1):["doodh","bread"];
-      if(!list.length)list=["doodh","bread"];
-    }
-    return R("grocery",{items:list,spoken:list.join(", ")+" ke liye sab apps ke daam compare kar raha hun. Sabse sasta total wala bataunga."});
+  if (has("mangwa","mangao","order karo","order kar do","kharid","chahiye","dikhao","dikha do","dikha","price","daam","kitne ka","kitne ki","rate batao","buy","blinkit","zepto","instamart","bigbasket","amazon","flipkart","grocery","samaan","product","मंगवा","मंगाओ","ऑर्डर","खरीद","चाहिए","सामान","दिखाओ","दाम","कितने का")) {
+    // Pura bola hua product rakho — brand, model, size kuch nahi katega
+    let list = parseProductItems(text).filter((x) => !/^(grocery|samaan|product|सामान)$/.test(x));
+    if (!list.length && items.length) list = items;
+    if (!list.length)
+      return R("smalltalk",{answer:"Kya mangwana hai, product ka naam boliye — jaise Colgate mangwa do, ya Amul paneer 500 gram. Main wahi product naam, pack, daam aur kul total ke saath seedha dikhaunga, link nahi dunga.",
+        spoken:"Kya mangwana hai, product ka naam boliye. Jaise Colgate mangwa do."});
+    return R("grocery",{items:list,spoken:list.join(", ")+" — wahi product seedha dikha raha hun, usi ke naam, pack, daam, delivery aur kul total ke saath. Demo daam hai, koi link nahi kholna padega."});
   }
-  if (items.length)
-    return R("grocery",{items,spoken:items.join(", ")+" ke daam compare kar raha hun."});
+  if (items.length) {
+    const list = parseProductItems(text);
+    return R("grocery",{items:list.length?list:items,spoken:(list.length?list:items).join(", ")+" ke demo daam compare kar raha hun."});
+  }
   // any question -> research/search, never dead end
   if (has("kya","kaun","kab","kahan","kaise","kyun","kitna","kitni","batao","bata","meaning","matlab","search","dhundho","?","क्या","कौन","कब","कहाँ","कैसे","क्यों","कितना","बताओ","मतलब"))
     return R("research",{query:text,spoken:"Jankari dhundh raha hun, source ke saath bataunga."});
-  // unknown -> graceful search card
-  return R("search",{query:text,spoken:"Aapne bola: "+text+". Maine iske liye internet par jankari dhundh di hai. Neeche jawab aur search dono hain."});
+  // short unknown phrase = product name -> seedha product card, link wala search kabhi nahi
+  const words=text.split(/\s+/).filter(Boolean);
+  if (words.length<=5 && !/[?]$/.test(text))
+    return R("grocery",{items:[text.toLowerCase()],spoken:text+" ka product seedha dikha raha hun — naam, daam aur kul total ke saath."});
+  return R("research",{query:text,spoken:"Seedha jawab dhundh raha hun, link nahi dunga."});
 }
 
 async function parseCommand(text) {
+  // Product command hamesha local parser se: backend brand/model kaat kar
+  // generic naam de deta tha (iPhone 17 -> iphone). Baki intents backend se.
+  const local = localParse(text);
+  if (local.intent === "grocery") return local;
   try {
     const data = await apiJson("/api/commands/parse", {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -418,45 +458,258 @@ const PLATFORMS = [
   { name: "Zepto", factor: 0.96, delivery: 19, freeAbove: 149, time: "12 min", rating: 4.4 },
   { name: "Swiggy Instamart", factor: 1.04, delivery: 30, freeAbove: 249, time: "15 min", rating: 4.3 },
   { name: "BigBasket", factor: 0.92, delivery: 40, freeAbove: 500, time: "2 ghante", rating: 4.6 },
-  { name: "Amazon", factor: 0.98, delivery: 0, freeAbove: 0, time: "Kal tak", rating: 4.7 },
+  { name: "Amazon", factor: 0.98, delivery: 40, freeAbove: 499, time: "Kal tak", rating: 4.7 },
   { name: "Flipkart", factor: 0.94, delivery: 35, freeAbove: 499, time: "Kal tak", rating: 4.2 },
 ];
 const CATALOG = {
-  doodh: [28, "500 ml", 30], bread: [25, "400 g", 30], anda: [84, "12 piece", 96],
-  aalu: [32, "1 kg", 40], tamatar: [36, "500 g", 45], pyaaz: [42, "1 kg", 55],
-  atta: [245, "5 kg", 290], chawal: [310, "5 kg", 360], chini: [45, "1 kg", 52],
-  "chai patti": [135, "250 g", 160], namak: [28, "1 kg", 30], tel: [145, "1 litre", 175],
-  sabzi: [60, "1 kg mix", 75], kela: [48, "1 dozen", 60], seb: [160, "1 kg", 200],
-  dahi: [35, "400 g", 40], paneer: [95, "200 g", 110], biscuit: [30, "200 g", 35],
-  "ice cream": [120, "700 ml", 150], chocolate: [80, "90 g", 90], maggi: [56, "4 pack", 60],
-  dal: [140, "1 kg", 165], haldi: [42, "200 g", 50],
+  doodh: [28, "500 ml", 30, "Amul Taaza Toned Milk"], bread: [25, "400 g", 30, "Britannia Whole Wheat Bread"],
+  anda: [84, "12 piece", 96, "Farm Fresh Eggs"], aalu: [32, "1 kg", 40, "Fresh Aalu"],
+  tamatar: [36, "500 g", 45, "Desi Tamatar"], pyaaz: [42, "1 kg", 55, "Laal Pyaaz"],
+  atta: [245, "5 kg", 290, "Aashirvaad Shudh Chakki Atta"], chawal: [310, "5 kg", 360, "India Gate Basmati Rice"],
+  chini: [45, "1 kg", 52, "Madhur Pure Sugar"], "chai patti": [135, "250 g", 160, "Tata Tea Gold"],
+  namak: [28, "1 kg", 30, "Tata Salt"], tel: [145, "1 litre", 175, "Fortune Sunlite Oil"],
+  sabzi: [60, "1 kg mix", 75, "Mix Sabzi Basket"], kela: [48, "1 dozen", 60, "Robusta Kela"],
+  seb: [160, "1 kg", 200, "Shimla Seb"], dahi: [35, "400 g", 40, "Amul Masti Dahi"],
+  paneer: [95, "200 g", 110, "Amul Malai Paneer"], biscuit: [30, "200 g", 35, "Parle-G Gold Biscuit"],
+  "ice cream": [120, "700 ml", 150, "Amul Vanilla Ice Cream"], chocolate: [80, "90 g", 90, "Cadbury Dairy Milk"],
+  maggi: [56, "4 pack (280 g)", 60, "Maggi 2-Minute Noodles"], dal: [140, "1 kg", 165, "Tata Sampann Arhar Dal"],
+  haldi: [42, "200 g", 50, "Everest Haldi Powder"],
+  colgate: [110, "200 g", 125, "Colgate Strong Teeth Toothpaste"],
+  "surf excel": [135, "1 kg", 150, "Surf Excel Easy Wash Detergent Powder"],
+  ketchup: [99, "950 g", 130, "Kissan Fresh Tomato Ketchup"],
+  "coca cola": [40, "750 ml", 45, "Coca-Cola Soft Drink"], pepsi: [40, "750 ml", 45, "Pepsi Soft Drink"],
+  sprite: [40, "750 ml", 45, "Sprite Soft Drink"], fanta: [40, "750 ml", 45, "Fanta Soft Drink"],
+  haldiram: [55, "200 g", 65, "Haldiram's Aloo Bhujia Namkeen"],
+  namkeen: [55, "200 g", 65, "Haldiram's Aloo Bhujia Namkeen"],
+  chips: [20, "52 g", 20, "Lay's Classic Salted Chips"], kurkure: [20, "82 g", 20, "Kurkure Masala Munch"],
+  toothpaste: [110, "200 g", 125, "Colgate Strong Teeth Toothpaste"],
+  detergent: [135, "1 kg", 150, "Surf Excel Easy Wash Detergent Powder"],
+  vim: [99, "500 ml", 115, "Vim Dishwash Gel"], harpic: [105, "500 ml", 118, "Harpic Power Plus Toilet Cleaner"],
+  ghee: [340, "500 ml", 385, "Amul Pure Ghee"], butter: [62, "100 g", 68, "Amul Butter"],
+  cheese: [140, "200 g", 155, "Amul Processed Cheese"], honey: [199, "500 g", 230, "Dabur Honey"],
+  jam: [110, "500 g", 125, "Kissan Mixed Fruit Jam"], oats: [185, "1 kg", 210, "Quaker Oats"],
+  "peanut butter": [199, "510 g", 225, "Pintola Peanut Butter"],
+  "face wash": [175, "100 g", 199, "Simple Refreshing Facial Wash"],
+  sunscreen: [299, "50 g", 349, "Dot & Key Vitamin C Sunscreen SPF 50"],
+  diaper: [399, "38 piece", 449, "Pampers All Round Protection Diapers"],
+  whisper: [110, "15 piece", 120, "Whisper Choice Sanitary Pads"],
+  gillette: [99, "1 piece", 110, "Gillette Guard Razor"],
+  notebook: [60, "200 page", 70, "Classmate Long Notebook"], pen: [30, "5 piece", 40, "Cello Butterflow Pen"],
+  bag: [899, "30 litre", 1499, "American Tourister School Bag"],
+  shampoo: [199, "340 ml", 240, "Clinic Plus Strong & Long Shampoo"], sabun: [42, "100 g", 48, "Dove Cream Beauty Bathing Bar"],
+  "face cream": [149, "50 g", 180, "Nivea Soft Light Moisturiser"],
+  iphone: [69900, "128 GB", 79900, "Apple iPhone 16"], "samsung phone": [24999, "8 GB RAM · 128 GB", 29999, "Samsung Galaxy M35 5G"],
+  smartphone: [12999, "6 GB RAM · 128 GB", 15999, "Redmi 13C 5G Smartphone"],
+  laptop: [45990, "16 GB RAM · 512 GB SSD", 62990, "HP Laptop 15s (Ryzen 5)"],
+  headphones: [1999, "Bluetooth · 70 ghante battery", 3999, "boAt Rockerz 450 Headphones"],
+  earbuds: [1299, "Bluetooth · case ke saath", 2990, "boAt Airdopes 141 Earbuds"],
+  shoes: [1499, "Size 8 · running shoes", 2999, "Nike Revolution Running Shoes"],
+  shirt: [799, "Size M · cotton", 1499, "Highlander Cotton Casual Shirt"],
+  jeans: [1099, "Size 32 · slim fit", 2199, "Levi's 511 Slim Fit Jeans"],
+  smartwatch: [1799, "AMOLED · calling ke saath", 4999, "Noise ColorFit Pro Smartwatch"],
+  tv: [24999, "43 inch · 4K", 39999, "Mi X Series 4K Smart TV"], fridge: [21990, "236 litre · double door", 29990, "LG Double Door Refrigerator"],
+  "washing machine": [18990, "7 kg · front load", 27990, "Samsung Front Load Washing Machine"],
 };
+const BIG_WORDS = ["iphone","samsung","redmi","vivo","oppo","realme","oneplus","pixel","smartphone","phone","mobile","laptop","macbook","headphone","earbuds","airpods","shoes","sneaker","shirt","jeans","tshirt","t-shirt","smartwatch","watch","tv","fridge","washing machine","tablet","camera","speaker","mixer","microwave","cooler","saree","kurta","jacket","dress"];
+const DESCRIPTOR = {doodh:"Milk",milk:"Milk",paneer:"Paneer",biscuit:"Biscuit",shoes:"Shoes",headphones:"Headphones",headphone:"Headphones",shampoo:"Shampoo",sabun:"Soap",soap:"Soap",atta:"Atta",chawal:"Rice",rice:"Rice",chini:"Sugar",sugar:"Sugar",tel:"Oil",oil:"Oil",dahi:"Dahi",anda:"Eggs",egg:"Eggs",aalu:"Aalu",tamatar:"Tamatar",pyaaz:"Pyaaz",kela:"Kela",seb:"Seb",maggi:"Noodles",dal:"Dal",chocolate:"Chocolate","ice cream":"Ice Cream",laptop:"Laptop",tv:"TV",fridge:"Refrigerator",smartwatch:"Smartwatch",shirt:"Shirt",jeans:"Jeans",earbuds:"Earbuds",smartphone:"Smartphone",iphone:"iPhone",bread:"Bread",namak:"Salt",salt:"Salt","chai patti":"Tea",chai:"Tea",haldi:"Haldi Powder",sabzi:"Sabzi",cream:"Cream",colgate:"Toothpaste",ketchup:"Ketchup",namkeen:"Namkeen",chips:"Chips",ghee:"Ghee",butter:"Butter",cheese:"Cheese",honey:"Honey",jam:"Jam",oats:"Oats",bag:"Bag",pen:"Pen",notebook:"Notebook"};
+const CASE_MAP = {iphone:"iPhone",tv:"TV",led:"LED",usb:"USB",gb:"GB",ram:"RAM",ssd:"SSD",boat:"boAt",parle:"Parle",amul:"Amul",samsung:"Samsung",apple:"Apple",nike:"Nike",adidas:"Adidas",puma:"Puma",redmi:"Redmi",vivo:"Vivo",oppo:"OPPO",realme:"realme",oneplus:"OnePlus",pixel:"Pixel",hp:"HP",dell:"Dell",lenovo:"Lenovo",asus:"ASUS",macbook:"MacBook",lg:"LG",mi:"Mi",jbl:"JBL",sony:"Sony",noise:"Noise",colgate:"Colgate",haldiram:"Haldiram's",kissan:"Kissan",dabur:"Dabur",tata:"Tata",fortune:"Fortune",aashirvaad:"Aashirvaad",britannia:"Britannia",cadbury:"Cadbury",nestle:"Nestlé",mother:"Mother",dairy:"Dairy",surf:"Surf",excel:"Excel",coca:"Coca",cola:"Cola"};
+function titlePhrase(s){
+  return String(s||"").split(/\s+/).filter(Boolean).map((w)=>{
+    const lw=w.toLowerCase();
+    if(CASE_MAP[lw])return CASE_MAP[lw];
+    if(/^[a-z]\d+$/i.test(w))return w.toUpperCase();           // S24, M35
+    if(/^\d+(gb|kg|g|ml|l)$/i.test(w))return w.toUpperCase().replace(/(\d)(GB|KG|G|ML|L)$/,"$1 $2");
+    if(w.includes("-"))return w.split("-").map((x)=>CASE_MAP[x.toLowerCase()]||cap(x.toLowerCase())).join("-");
+    return cap(lw);
+  }).join(" ");
+}
+function hashOf(s){return Math.abs([...String(s)].reduce((a,ch)=>a*31+ch.charCodeAt(0),7));}
+function parseSizeVal(s){
+  const m=String(s||"").toLowerCase().match(/(\d+(?:\.\d+)?)\s*(kg|gram|grams|g|ml|litre|liter|l)\b/);
+  if(m){const n=parseFloat(m[1]),u=m[2];
+    if(u==="kg")return{val:n*1000,fam:"w",label:n+" kg"};
+    if(u==="g"||u.startsWith("gram"))return{val:n,fam:"w",label:n+" g"};
+    if(u==="ml")return{val:n,fam:"v",label:n+" ml"};
+    return{val:n*1000,fam:"v",label:n+" litre"};}
+  if(/aadha kilo|आधा किलो/.test(s))return{val:500,fam:"w",label:"500 g"};
+  if(/ek kilo|1 kilo|एक किलो/.test(s))return{val:1000,fam:"w",label:"1 kg"};
+  if(/paav kilo|250 gram/.test(s))return{val:250,fam:"w",label:"250 g"};
+  return null;
+}
+const HINDI_NUM={ek:1,do:2,teen:3,char:4,paanch:5,panch:5,chhe:6,saat:7,aath:8,nau:9,das:10,एक:1,दो:2,तीन:3,चार:4,पाँच:5,पांच:5};
+function parseCount(phrase){
+  let m=phrase.match(/^(\d+|ek|do|teen|char|paanch|panch|chhe|saat|aath|nau|das|एक|दो|तीन|चार|पाँच|पांच)\s+(packet|pack|piece|bottle|box|dozen|dabba|डिब्बा|पैकेट)\b/i);
+  if(m)return{count:HINDI_NUM[m[1].toLowerCase()]||parseInt(m[1],10),unit:m[2].toLowerCase()};
+  m=phrase.match(/^(\d+)\s+(?=[a-z\u0900-\u097F])/i);
+  if(m&&!parseSizeVal(phrase))return{count:parseInt(m[1],10),unit:"pack"};
+  m=phrase.match(/^(do|teen|char|paanch|दो|तीन|चार|पाँच)\s+(?=[a-z\u0900-\u097F])/i);
+  if(m)return{count:HINDI_NUM[m[1].toLowerCase()],unit:"pack"};
+  return{count:1,unit:"pack"};
+}
+/* Unknown product: category ke hisaab se apna pack + daam band (demo) */
+function categoryGuess(phrase){
+  const has=(...ws)=>ws.some((w)=>phrase.includes(w));
+  if(has("macbook"))return[89990,"13 inch · 256 GB SSD",99900,"Laptop"];
+  if(has("laptop"))return[45990,"16 GB RAM · 512 GB SSD",62990,"Laptop"];
+  if(has("redmi","vivo","oppo","realme","oneplus","pixel","poco","infinix","tecno","phone","mobile","smartphone"))return[14999,"6 GB RAM · 128 GB",18999,"Smartphone"];
+  if(has("tablet","ipad"))return[21999,"10.9 inch · 64 GB",27999,"Tablet"];
+  if(has("tv","television"))return[24999,"43 inch · 4K",39999,"Smart TV"];
+  if(has("fridge","refrigerator"))return[21990,"236 litre · double door",29990,"Refrigerator"];
+  if(has("washing machine"))return[18990,"7 kg · front load",27990,"Washing Machine"];
+  if(has("mixer","grinder"))return[3499,"750 watt · 3 jar",5499,"Mixer Grinder"];
+  if(has("microwave","oven"))return[8990,"20 litre",12990,"Microwave Oven"];
+  if(has("camera"))return[34990,"24 MP · lens ke saath",44990,"Camera"];
+  if(has("speaker"))return[2999,"Bluetooth · 12 ghante battery",5999,"Bluetooth Speaker"];
+  if(has("toothpaste","toothbrush","brush"))return[95,"150 g",110,"Toothpaste"];
+  if(has("detergent","washing powder","surf","ariel","tide"))return[135,"1 kg",150,"Detergent Powder"];
+  if(has("dishwash","vim","bartan"))return[99,"500 ml",115,"Dishwash Gel"];
+  if(has("cleaner","harpic","phenyl","lizol"))return[105,"500 ml",118,"Cleaner"];
+  if(has("shampoo","conditioner"))return[199,"340 ml",240,"Shampoo"];
+  if(has("sabun","soap","body wash"))return[42,"100 g",48,"Soap"];
+  if(has("cream","lotion","moisturiser","moisturizer","sunscreen","face wash","kajal","lipstick","makeup"))return[175,"100 g",199,"Skin Care"];
+  if(has("perfume","deo","deodorant"))return[249,"150 ml",299,"Deodorant"];
+  if(has("biscuit","cookie","cracker"))return[30,"200 g",35,"Biscuit"];
+  if(has("chips","namkeen","bhujia","kurkure","snack"))return[55,"200 g",65,"Namkeen"];
+  if(has("chocolate","candy","toffee"))return[80,"90 g",90,"Chocolate"];
+  if(has("cola","pepsi","sprite","fanta","cold drink","soda","juice"))return[40,"750 ml",45,"Soft Drink"];
+  if(has("atta","maida","besan","suji","rava"))return[245,"5 kg",290,"Atta"];
+  if(has("chawal","rice","basmati"))return[310,"5 kg",360,"Rice"];
+  if(has("dal","rajma","chole","chana"))return[140,"1 kg",165,"Dal"];
+  if(has("tel","oil","ghee"))return[145,"1 litre",175,"Oil"];
+  if(has("masala","haldi","mirchi","garam","jeera","dhaniya"))return[65,"100 g",75,"Masala"];
+  if(has("sabzi","bhindi","gobhi","palak","methi","baingan","lauki","kheera","gajar","matar","beans","capsicum","shimla"))return[40,"500 g",50,"Sabzi"];
+  if(has("aam","mango","angoor","grapes","santra","orange","papita","tarbooz","ananas","pineapple","amrud","guava","nashpati"))return[90,"1 kg",110,"Fruit"];
+  if(has("doodh","milk","dahi","paneer","butter","cheese","cream"))return[35,"500 ml",40,"Dairy"];
+  if(has("chai","coffee","tea"))return[135,"250 g",160,"Chai Patti"];
+  if(has("notebook","copy","register"))return[60,"200 page",70,"Notebook"];
+  if(has("pen","pencil","eraser","scale"))return[30,"5 piece",40,"Pen"];
+  if(has("book","kitaab","kitab"))return[250,"1 book",299,"Book"];
+  if(has("bag","backpack"))return[899,"30 litre",1499,"Bag"];
+  if(has("toy","khilona","ball","bat","cycle"))return[499,"1 piece",699,"Toy"];
+  if(has("diaper","pad","whisper","stayfree"))return[199,"20 piece",229,"Care Pack"];
+  if(has("protein","whey","supplement"))return[1499,"1 kg",1999,"Protein Powder"];
+  if(has("oats","cornflakes","muesli","breakfast"))return[185,"1 kg",210,"Breakfast Pack"];
+  const base=49+(hashOf(phrase)%180);
+  return[base,"1 pack",Math.round(base*1.18),""];
+}
+function productFor(rawItem){
+  const phrase=String(rawItem||"").toLowerCase().replace(/\s+/g," ").trim();
+  const size=parseSizeVal(phrase);
+  const cnt=parseCount(phrase);
+  const shoeSize=(phrase.match(/size\s*(\d{1,2}|s|m|l|xl|xxl)\b/i)||[])[1];
+  const storage=(phrase.match(/(\d+)\s*gb\b/i)||[])[1];
+  // catalog match: sabse lamba key jo phrase me hai
+  let key=null;
+  Object.keys(CATALOG).forEach((k)=>{ if(phrase===k||phrase.includes(" "+k+" ")||phrase.startsWith(k+" ")||phrase.endsWith(" "+k)) { if(!key||k.length>key.length)key=k; } });
+  if(!key&&GROCERY_WORDS[phrase])key=GROCERY_WORDS[phrase];
+  let base,mrp,pack,name,big=false;
+  const iphoneM=phrase.match(/iphone\s*(\d{1,2})?\s*(pro max|pro|plus|mini)?/);
+  const samsungM=phrase.match(/samsung\s*(?:galaxy\s*)?([a-z])\s?(\d{1,2})/);
+  if(iphoneM&&phrase.includes("iphone")){
+    const model=parseInt(iphoneM[1]||"16",10);
+    const table={12:45900,13:52900,14:58900,15:65900,16:69900,17:82900,18:89900};
+    base=table[model]||(59900+(model-15)*8000);
+    if(iphoneM[2]==="pro")base+=20000; if(iphoneM[2]==="pro max")base+=30000; if(iphoneM[2]==="plus")base+=10000;
+    if(storage&&parseInt(storage,10)>128)base+=(parseInt(storage,10)-128)*60;
+    mrp=base+10000; pack=(storage||"128")+" GB";
+    name="Apple iPhone "+model+(iphoneM[2]?" "+titlePhrase(iphoneM[2]):"");
+    big=true;
+  }else if(samsungM){
+    const series=samsungM[1].toLowerCase(),num=parseInt(samsungM[2],10);
+    if(series==="s"){base=44999+(num-22)*9000;name="Samsung Galaxy S"+num;}
+    else if(series==="a"){base=12999+num*250;name="Samsung Galaxy A"+num;}
+    else if(series==="m"){base=9999+num*300;name="Samsung Galaxy M"+num;}
+    else if(series==="f"){base=9999+num*250;name="Samsung Galaxy F"+num;}
+    else if(series==="z"){base=64999+num*5000;name="Samsung Galaxy Z"+num;}
+    else{base=14999+num*300;name="Samsung Galaxy "+series.toUpperCase()+num;}
+    if(storage&&parseInt(storage,10)>128)base+=(parseInt(storage,10)-128)*40;
+    mrp=Math.round(base*1.15); pack="8 GB RAM · "+(storage||"128")+" GB"; big=true;
+  }else if(key&&CATALOG[key]){
+    const c=CATALOG[key]; base=c[0]; pack=c[1]; mrp=c[2]||Math.round(base*1.2);
+    let extra=(GROCERY_WORDS[phrase]===key?"":phrase.replace(key," "))
+      .replace(/\b(aadha kilo|ek kilo|paav kilo|आधा किलो|एक किलो)\b/g," ")
+      .replace(/\d+(?:\.\d+)?\s*(kg|gram|grams|g|ml|litre|liter|l|gb)\b/g," ")
+      .replace(/size\s*\S+/g,"").replace(/^(ek|do|teen|char|paanch|\d+)\s+(packet|pack|piece|bottle|box|dozen)?\s*/,"")
+      .replace(/\s+/g," ").trim();
+    if(!extra){
+      name=c[3];
+    }else{
+      // brand/model bola hai to wahi naam, catalog ka generic naam nahi
+      let clean=phrase.replace(/\b(aadha kilo|ek kilo|paav kilo|आधा किलो|एक किलो)\b/g," ")
+        .replace(/\d+(?:\.\d+)?\s*(kg|gram|grams|g|ml|litre|liter|l)\b/g," ")
+        .replace(/size\s*\S+/g,"").replace(/^(ek|do|teen|char|paanch|\d+)\s+(packet|pack|piece|bottle|box|dozen)?\s*/,"")
+        .replace(/\s+/g," ").trim();
+      name=titlePhrase(clean);
+      const premium={sony:2.2,jbl:1.8,bose:3,nike:1.4,adidas:1.35,puma:1.2,levis:1.3,"levi's":1.3};
+      const brandWord=Object.keys(premium).find((b)=>phrase.includes(b));
+      if(brandWord){base=Math.round(base*premium[brandWord]);mrp=Math.round(mrp*premium[brandWord]);}
+      const desc=DESCRIPTOR[key];
+      if(desc&&!name.toLowerCase().includes(desc.toLowerCase()))name=name+" ("+desc+")";
+    }
+    big=BIG_WORDS.some((w)=>phrase.includes(w));
+  }else{
+    const g=categoryGuess(phrase);
+    base=g[0]; pack=g[1]; mrp=g[2];
+    let clean=phrase.replace(/\d+(?:\.\d+)?\s*(kg|gram|grams|g|ml|litre|liter|l)\b/g," ")
+      .replace(/size\s*\S+/g,"").replace(/^(ek|do|teen|char|paanch|\d+)\s+(packet|pack|piece|bottle|box|dozen)?\s*/,"")
+      .replace(/\s+/g," ").trim();
+    name=titlePhrase(clean||phrase);
+    if(g[3]&&!name.toLowerCase().includes(g[3].toLowerCase()))name=name+" "+g[3];
+    big=BIG_WORDS.some((w)=>phrase.includes(w));
+    if(big&&base<999){base=999+(hashOf(phrase)%4000);mrp=Math.round(base*1.6);pack=shoeSize?"Size "+shoeSize.toUpperCase():pack;}
+  }
+  // size scaling: 500g paneer != 200g paneer, 2 litre doodh != 500 ml
+  if(size){
+    const baseSize=parseSizeVal(pack);
+    if(baseSize&&baseSize.fam===size.fam&&baseSize.val>0){
+      const ratio=size.val/baseSize.val;
+      base=Math.max(5,Math.round(base*ratio)); mrp=Math.max(base+1,Math.round(mrp*ratio));
+    }
+    pack=size.label;
+  }
+  if(shoeSize&&(phrase.includes("shoe")||phrase.includes("shirt")||phrase.includes("jeans")||phrase.includes("sneaker")))
+    pack="Size "+String(shoeSize).toUpperCase()+(phrase.includes("shoe")||phrase.includes("sneaker")?" · running shoes":"");
+  if(cnt.count>1){
+    base=base*cnt.count; mrp=mrp*cnt.count;
+    pack=pack+" × "+cnt.count+" "+cnt.unit;
+  }
+  return{item:phrase,name,pack,price:base,mrp,big};
+}
 function localPrices(items) {
-  const platforms = PLATFORMS.map((p) => {
-    let subtotal = 0, mrpTotal = 0;
-    const lines = items.map((item) => {
-      const c = CATALOG[item] || [30 + (Math.abs([...item].reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7)) % 120), "1 pack", 0];
-      const price = Math.max(5, Math.round(c[0] * p.factor));
-      const mrp = c[2] || Math.round(c[0] * 1.2);
-      subtotal += price; mrpTotal += mrp;
-      return { item, pack: c[1], price, mrp };
+  const products=items.map(productFor);
+  const big=products.some((p)=>p.big);
+  const source=big?[
+    { name: "Amazon", factor: 0.98, delivery: 0, freeAbove: 0, time: "Kal tak", rating: 4.7 },
+    { name: "Flipkart", factor: 0.94, delivery: 0, freeAbove: 0, time: "2 din", rating: 4.5 },
+    { name: "Reliance Digital", factor: 1.02, delivery: 0, freeAbove: 0, time: "Aaj shaam tak", rating: 4.4 },
+    { name: "Croma", factor: 1.05, delivery: 0, freeAbove: 0, time: "Aaj shaam tak", rating: 4.3 },
+  ]:PLATFORMS;
+  const platforms=source.map((p)=>{
+    let subtotal=0,mrpTotal=0;
+    const lines=products.map((prod)=>{
+      // har product x platform ka apna chhota farak, taaki best platform fix na ho
+      const jitter=1+(((hashOf(prod.item+"|"+p.name)%13)-6)/100);
+      const price=Math.max(5,Math.round(prod.price*p.factor*jitter));
+      subtotal+=price; mrpTotal+=prod.mrp;
+      return{item:prod.item,name:prod.name,pack:prod.pack,price,mrp:prod.mrp,
+        discount:Math.max(0,prod.mrp-price),
+        discountPct:prod.mrp>price?Math.round((prod.mrp-price)/prod.mrp*100):0};
     });
-    const deliveryCharge = (p.freeAbove === 0 || subtotal >= p.freeAbove) ? 0 : p.delivery;
-    return {
-      platform: p.name, lines, subtotal,
-      discount: Math.max(0, mrpTotal - subtotal),
-      deliveryCharge, total: subtotal + deliveryCharge,
-      deliveryTime: p.time, sellerRating: p.rating,
-    };
+    const deliveryCharge=(p.freeAbove===0||subtotal>=p.freeAbove)?0:p.delivery;
+    return{platform:p.name,lines,subtotal,
+      discount:Math.max(0,mrpTotal-subtotal),deliveryCharge,
+      total:subtotal+deliveryCharge,deliveryTime:p.time,sellerRating:p.rating};
   });
-  const best = platforms.reduce((a, b) => (b.total < a.total ? b : a));
-  return {
-    sampleData: true, items, platforms,
-    bestPlatform: best.platform, bestTotal: best.total,
-    spoken: "Sabse sasta total " + best.platform + " par hai, kul " + best.total + " rupaye. Wahi order karu, ya dusra app boliye.",
+  const best=platforms.reduce((a,b)=>(b.total<a.total?b:a));
+  return{
+    sampleData:true,items,platforms,
+    bestPlatform:best.platform,bestTotal:best.total,
+    spoken:"Demo daam hai. "+best.lines.map((l)=>l.name+", "+l.pack+", "+l.price+" rupaye, MRP "+l.mrp+" rupaye"+(l.discount>0?", "+l.discount+" rupaye bachat":"")).join(". ")
+      +". Sabse sasta "+best.platform+" par hai, delivery "
+      +(best.deliveryCharge===0?"free":best.deliveryCharge+" rupaye")
+      +", kul total "+best.total+" rupaye, "+best.deliveryTime+" me milega. Yahi order karu? Haan boliye.",
   };
 }
-
 /* ------------------------------------------------------------ flows */
 async function handleCommand(rawText) {
   const text = (rawText || "").trim();
@@ -546,14 +799,30 @@ function confirmMessage() {
 /* ---- grocery + comparison ---- */
 async function showComparison(items) {
   setStatus("Daam compare kar raha hun…", items.join(", "));
-  let data;
-  try {
-    data = await apiJson("/api/prices?items=" + encodeURIComponent(items.join(",")));
-  } catch (_) {
-    data = localPrices(items);
-  }
+  // Demo/sample daam local engine se: bola hua exact product (brand/model/size)
+  // backend ke generic catalogue se badalna nahi hai.
+  const data = localPrices(items);
   state.compareData = data;
-  $("compareTitle").textContent = items.join(", ") + " — sab apps ke daam";
+  const bestP = [...data.platforms].sort((a, b) => a.total - b.total)[0];
+  $("compareTitle").textContent = bestP.lines.map((l) => l.name || l.item).join(" + ");
+  const hero = $("productHero"); hero.innerHTML = "";
+  const box = document.createElement("div"); box.className = "product-hero";
+  bestP.lines.forEach((l) => {
+    const n = document.createElement("div"); n.className = "pname"; n.textContent = "🛒 " + (l.name || l.item);
+    const pk = document.createElement("div"); pk.className = "ppack";
+    pk.textContent = l.pack + " · MRP ₹" + l.mrp + (l.discount > 0 ? " · Bachat ₹" + l.discount + " (" + l.discountPct + "% off)" : "") + " · Demo daam";
+    const pr = document.createElement("div"); pr.className = "pprice"; pr.textContent = "₹" + l.price;
+    box.append(n, pk, pr);
+  });
+  const meta = document.createElement("div"); meta.className = "pmeta";
+  meta.innerHTML = "Sabse sasta: <b></b> · Delivery " + (bestP.deliveryCharge === 0 ? "FREE" : "₹" + bestP.deliveryCharge)
+    + " · <b>Kul total ₹" + bestP.total + "</b> · " + bestP.deliveryTime + " me milega · Seller rating " + bestP.sellerRating + "★";
+  meta.querySelector("b").textContent = bestP.platform;
+  const orderBtn = document.createElement("button");
+  orderBtn.className = "primary wide"; orderBtn.textContent = "✅ Yahi product order karo — kul ₹" + bestP.total;
+  orderBtn.addEventListener("click", () => showCart(bestP));
+  box.append(meta, orderBtn);
+  hero.appendChild(box);
   $("compareSpoken").textContent = data.spoken;
   const list = $("compareList");
   list.innerHTML = "";
@@ -579,7 +848,7 @@ async function showComparison(items) {
     const lines = document.createElement("div"); lines.className = "lines";
     p.lines.forEach((l) => {
       const row = document.createElement("div");
-      const a = document.createElement("span"); a.textContent = l.item + " (" + l.pack + ")";
+      const a = document.createElement("span"); a.textContent = (l.name || l.item) + " (" + l.pack + ")";
       const b = document.createElement("span"); b.textContent = "₹" + l.price;
       row.append(a, b); lines.appendChild(row);
     });
@@ -598,7 +867,7 @@ function showCart(platform) {
   body.innerHTML = "";
   platform.lines.forEach((l) => {
     const row = document.createElement("p");
-    row.textContent = "🛒 " + l.item + " (" + l.pack + ") — ₹" + l.price;
+    row.textContent = "🛒 " + (l.name || l.item) + " (" + l.pack + ") — ₹" + l.price;
     body.appendChild(row);
   });
   const sum = document.createElement("p");
@@ -723,9 +992,8 @@ async function showResearch(query, isSearch) {
     if (data && /sample jawab/i.test(data.answer || "")) data = null;
   }
   if (!data) data = {
-    answer: "Aapne poocha: " + query + ". Iska seedha jawab yahan nahi mila, lekin maine internet search taiyaar kar di hai. Neeche Google wala link dabaiye, jawab khul jayega. Chaaho to sawal dusre shabdon me boliye, main phir dhundhunga.",
-    sources: [{ title: "Google par jawab dekho: " + query, url: "https://www.google.com/search?q=" + encodeURIComponent(query) },
-      { title: "YouTube par video dekho", url: "https://www.youtube.com/results?search_query=" + encodeURIComponent(query) }],
+    answer: "Is sawal ka pakka jawab abhi mere paas nahi hai, isliye main link dekar taal nahi raha. Sawal thoda aur saaf boliye — jaise product ka naam, sheher ya tareekh — main seedha jawab yahin dunga.",
+    sources: [],
   };
   $("researchTitle").textContent = query;
   $("researchAnswer").textContent = data.answer;
@@ -733,15 +1001,13 @@ async function showResearch(query, isSearch) {
   list.innerHTML = "";
   (data.sources || []).forEach((src) => {
     const li = document.createElement("li");
-    const a = document.createElement("a");
-    a.href = src.url; a.target = "_blank"; a.rel = "noopener"; a.textContent = "🔗 " + src.title;
-    li.appendChild(a);
+    li.textContent = src.title;  // sirf source ka naam — koi link nahi, jawab upar seedha hai
     list.appendChild(li);
   });
   const note = document.querySelector("#researchCard .fineprint");
   if (note) note.textContent = data.live
-    ? "Jawab Wikipedia se live aaya hai. Source neeche diya hai."
-    : "Jankari internet search se milegi. Source neeche diya hai.";
+    ? "Jawab upar seedha diya hai. Source ka naam neeche hai, link kholne ki zaroorat nahi."
+    : "Jawab upar seedha diya hai — koi link nahi kholna padega.";
   showOnly("researchCard");
   addHistory("Jankari poochhi: " + query, "info");
   speak(data.answer.length > 420 ? data.answer.slice(0, 420) : data.answer);
